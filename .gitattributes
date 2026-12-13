@@ -1,0 +1,2 @@
+*.v linguist-detectable=true linguist-language=Coq
+assets/*.svg linguist-detectable=false

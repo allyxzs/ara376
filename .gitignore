@@ -1,0 +1,11 @@
+build/
+*.vo
+*.vos
+*.vok
+*.glob
+__pycache__/
+*.aux
+.lia.cache
+*.cmi
+*.cmx
+*.o

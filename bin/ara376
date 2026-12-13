@@ -1,0 +1,73 @@
+#!/bin/sh
+# Lançador do ARA 376 — Linguagens formais e autômatos em Coq.
+# Acha o coqc em $COQC, ~/coq-ara376 (extração local dos .debs do
+# Ubuntu 24.04, sem instalar nada no sistema) ou no PATH. Na primeira
+# execução compila o núcleo Coq (conferindo as provas), extrai OCaml
+# para build/nucleo.ml e liga com o driver src/main.ml via ocamlopt.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$DIR" || exit 1
+PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}"
+export PATH
+if [ -z "${HOME:-}" ]; then
+  HOME=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)
+  export HOME
+fi
+COQC_BIN=""
+if [ -n "${COQC:-}" ] && [ -x "$COQC" ]; then
+  COQC_BIN="$COQC"
+elif [ -x "$HOME/coq-ara376/usr/bin/coqc" ] || \
+     [ -x /home/hatch/coq-ara376/usr/bin/coqc ]; then
+  if [ -x "$HOME/coq-ara376/usr/bin/coqc" ]; then
+    COQ_LOCAL="$HOME/coq-ara376"
+  else
+    COQ_LOCAL=/home/hatch/coq-ara376
+  fi
+  COQC_BIN="$COQ_LOCAL/usr/bin/coqc"
+  # a extração local precisa do ocamlfind.conf com os caminhos dela
+  if [ -z "${OCAMLFIND_CONF:-}" ]; then
+    mkdir -p build
+    if [ ! -f build/ocamlfind.conf ]; then
+      sed "s|/usr/lib/ocaml|$COQ_LOCAL/usr/lib/ocaml|g" \
+        "$COQ_LOCAL/etc/ocamlfind.conf" > build/ocamlfind.conf
+    fi
+    OCAMLFIND_CONF="$DIR/build/ocamlfind.conf"
+    export OCAMLFIND_CONF
+  fi
+elif command -v coqc >/dev/null 2>&1; then
+  COQC_BIN="coqc"
+fi
+precisa_compilar=0
+if [ ! -x build/ara376-bin ]; then
+  precisa_compilar=1
+elif [ src/Automatos.v -nt build/ara376-bin ] || \
+     [ src/Main.v -nt build/ara376-bin ] || \
+     [ src/main.ml -nt build/ara376-bin ]; then
+  precisa_compilar=1
+fi
+if [ "$precisa_compilar" -eq 1 ]; then
+  if [ -z "$COQC_BIN" ]; then
+    echo "Erro: coqc não encontrado (procurei \$COQC, ~/coq-ara376 e PATH)." >&2
+    echo "Instale com: sudo apt install coq ocaml" >&2
+    exit 1
+  fi
+  if ! command -v ocamlopt >/dev/null 2>&1; then
+    echo "Erro: ocamlopt não encontrado (a extração do Coq gera OCaml)." >&2
+    echo "Instale com: sudo apt install ocaml" >&2
+    exit 1
+  fi
+  mkdir -p build
+  LOG=$(mktemp "${TMPDIR:-/tmp}/ara376-build.XXXXXX")
+  if ! "$COQC_BIN" -Q src "" src/Automatos.v >"$LOG" 2>&1 || \
+     ! "$COQC_BIN" -Q src "" src/Main.v >>"$LOG" 2>&1 || \
+     ! ocamlopt -I build -o build/ara376-bin build/nucleo.mli build/nucleo.ml \
+         src/main.ml >>"$LOG" 2>&1; then
+    cat "$LOG" >&2
+    rm -f "$LOG"
+    exit 1
+  fi
+  rm -f "$LOG"
+  # artefatos intermediários do coqc/ocamlopt fora de build/
+  rm -f .lia.cache src/.lia.cache src/.Automatos.aux src/.Main.aux \
+        src/main.cmi src/main.cmx src/main.o
+fi
+exec ./build/ara376-bin "$@"
